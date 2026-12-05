@@ -64,10 +64,16 @@ local function createInvisibleCollider(origPart)
 	clone:ClearAllChildren()
 	clone.Name = "GhostInvisibleCollider"
 	clone.CFrame = origPart.CFrame
-	clone.Anchored = true
+	clone.Anchored = false
 	clone.CanCollide = true
 	clone.Transparency = 1
+	clone.Massless = true
 	clone.Parent = workspace
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = origPart
+	weld.Part1 = clone
+	weld.Parent = clone
 
 	table.insert(clonedParts, clone)
 end
@@ -96,15 +102,11 @@ local function enableKnifeCollision(character)
 	end
 end
 
-local function hasGhostKnife(character)
-	if player:GetAttribute("EquippedKnife") == "Ghost" then
-		return true
-	end
-	if character and character:FindFirstChild("Ghost") then
-		return true
-	end
-	local backpack = player:FindFirstChild("Backpack")
-	if backpack and backpack:FindFirstChild("Ghost") then
+local function isEquippedKnifeLabel(desc)
+	if not (desc:IsA("TextLabel") and desc.Name == "Label") then return false end
+	local fullName = desc:GetFullName()
+	if string.find(fullName, "Shop") then return false end
+	if string.find(fullName, "Equipped") and string.find(fullName, "Knife") and string.find(fullName, "ItemName") then
 		return true
 	end
 	return false
@@ -114,34 +116,56 @@ local function setupCharacterListener(character)
 	disableKnifeCollision()
 	clearConnections()
 
-	local function checkAndUpdate()
-		if hasGhostKnife(character) then
-			enableKnifeCollision(character)
-		else
-			if isEnabled then
-				disableKnifeCollision()
+	local pg = player:WaitForChild("PlayerGui")
+	local mg = pg:WaitForChild("MainGUI", 15)
+	if not mg then return end
+
+	local boundLabel = nil
+
+	local function bindLabel(lbl)
+		if boundLabel == lbl then return end
+		boundLabel = lbl
+
+		local function onWeaponChanged()
+			if lbl.Text == "Ghost" then
+				task.wait(0.1)
+				if lbl.Text == "Ghost" then
+					enableKnifeCollision(character)
+				end
+			else
+				if isEnabled then
+					disableKnifeCollision()
+				end
 			end
+		end
+
+		onWeaponChanged()
+		table.insert(connections, lbl:GetPropertyChangedSignal("Text"):Connect(onWeaponChanged))
+
+		local wd = workspace:FindFirstChild("WeaponDisplays")
+		if wd then
+			table.insert(connections, wd.ChildAdded:Connect(function(child)
+				if string.find(child.Name, "KnifeDisplay") and lbl.Text == "Ghost" then
+					task.wait(0.1)
+					if lbl.Text == "Ghost" then
+						enableKnifeCollision(character)
+					end
+				end
+			end))
 		end
 	end
 
-	checkAndUpdate()
-
-	table.insert(connections, player:GetAttributeChangedSignal("EquippedKnife"):Connect(checkAndUpdate))
-	table.insert(connections, character.ChildAdded:Connect(checkAndUpdate))
-	table.insert(connections, character.ChildRemoved:Connect(checkAndUpdate))
-
-	local backpack = player:WaitForChild("Backpack", 10)
-	if backpack then
-		table.insert(connections, backpack.ChildAdded:Connect(checkAndUpdate))
-		table.insert(connections, backpack.ChildRemoved:Connect(checkAndUpdate))
+	for _, desc in ipairs(mg:GetDescendants()) do
+		if isEquippedKnifeLabel(desc) then
+			bindLabel(desc)
+			break
+		end
 	end
 
-	local wd = workspace:WaitForChild("WeaponDisplays", 10)
-	if wd then
-		table.insert(connections, wd.ChildAdded:Connect(function(child)
-			if string.find(child.Name, "KnifeDisplay") and hasGhostKnife(character) then
-				task.wait(0.1)
-				enableKnifeCollision(character)
+	if not boundLabel then
+		table.insert(connections, mg.DescendantAdded:Connect(function(desc)
+			if not boundLabel and isEquippedKnifeLabel(desc) then
+				bindLabel(desc)
 			end
 		end))
 	end
@@ -155,4 +179,3 @@ if player.Character then
 end
 
 player.CharacterAdded:Connect(setupCharacterListener)
-
